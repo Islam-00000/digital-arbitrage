@@ -1,0 +1,32 @@
+{
+  "ntfy_topic": "my-wb-ozon-alerts-12345",
+  "min_stock_alert": 15,
+  "items": [
+    {
+      "marketplace": "WB",
+      "sku": "146972802",
+      "name": "Термокружка стальная 450 мл",
+      "fallback_price": 1290,
+      "fallback_stock": 42,
+      "cost_price": 380,
+      "commission_pct": 19,
+      "logistics": 85,
+      "storage": 15,
+      "tax_pct": 7,
+      "ads_pct": 8
+    },
+    {
+      "marketplace": "OZON",
+      "sku": "OZ-994821",
+      "name": "Органайзер для кабелей",
+      "fallback_price": 690,
+      "fallback_stock": 8,
+      "cost_price": 190,
+      "commission_pct": 16,
+      "logistics": 70,
+      "storage": 10,
+      "tax_pct": 7,
+      "ads_pct": 6
+    }
+  ]
+}
