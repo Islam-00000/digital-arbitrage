@@ -1,0 +1,6 @@
+{
+  "ntfy_topic": "",
+  "min_discount_pct": 80,
+  "max_buy_price_usd": 10,
+  "min_profit_usd": 1.5
+}
