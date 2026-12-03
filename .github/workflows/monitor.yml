@@ -1,0 +1,44 @@
+name: WB/Ozon 24/7 Monitor
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run WB/Ozon Monitor
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          python product-1-wb-ozon-monitor/wb_ozon_monitor.py \
+            --config product-1-wb-ozon-monitor/config.example.json \
+            --state product-1-wb-ozon-monitor/output/state.json \
+            --out product-1-wb-ozon-monitor/output
+
+      - name: Upload report artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wb-ozon-report
+          path: product-1-wb-ozon-monitor/output/
+
+      - name: Commit updated state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add product-1-wb-ozon-monitor/output/state.json
+          git diff --cached --quiet || git commit -m "chore: update monitor state"
+          git push
