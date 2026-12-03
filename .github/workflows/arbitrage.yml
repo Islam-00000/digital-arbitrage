@@ -1,0 +1,44 @@
+name: 24/7 Cloud Arbitrage Monitor
+
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  arbitrage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Arbitrage Monitor
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          python cloud-arbitrage-monitor/arbitrage_monitor.py \
+            --config cloud-arbitrage-monitor/config.arbitrage.json \
+            --state cloud-arbitrage-monitor/output/state.json \
+            --out cloud-arbitrage-monitor/output
+
+      - name: Upload arbitrage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: arbitrage-deals
+          path: cloud-arbitrage-monitor/output/
+
+      - name: Commit updated state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add cloud-arbitrage-monitor/output/state.json
+          git diff --cached --quiet || git commit -m "chore: update arbitrage state"
+          git push
