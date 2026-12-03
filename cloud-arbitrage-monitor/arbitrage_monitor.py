@@ -1,9 +1,8 @@
 """
-24/7 Cloud Arbitrage & Undervalued Digital Lots Monitor
-Scans public digital deal feeds (e.g. Steam/PC key discounts via CheapShark)
-and custom target-price items, calculates resale profit margin, deduplicates via
-state.json, and sends instant mobile push alerts via ntfy.sh.
-Zero external dependencies.
+24/7 Cloud Zero-Investment Monitor (Free Giveaways, Crypto Bounties & Testnets)
+Scans public zero-cost feeds (GamerPower 100% free giveaways + configurable
+RSS/Atom/JSON bounty & testnet feeds), deduplicates via state.json, and sends
+instant mobile push alerts via ntfy.sh. Zero external dependencies.
 """
 
 from __future__ import annotations
@@ -15,17 +14,15 @@ import json
 import os
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
-def fetch_cheapshark_deals(min_discount: float = 80.0, max_price: float = 10.0, limit: int = 20) -> list[dict[str, Any]]:
-    """Fetch high-discount PC/Steam game deals from public CheapShark API."""
-    url = (
-        f"https://www.cheapshark.com/api/1.0/deals"
-        f"?upperPrice={max_price}&pageSize={limit}&sortBy=Savings"
-    )
+def fetch_free_giveaways(limit: int = 20) -> list[dict[str, Any]]:
+    """Fetch 100% free game/key/loot giveaways from public GamerPower API."""
+    url = "https://www.gamerpower.com/api/giveaways?sort-by=date"
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0"},
@@ -36,34 +33,89 @@ def fetch_cheapshark_deals(min_discount: float = 80.0, max_price: float = 10.0, 
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
         return []
 
-    deals: list[dict[str, Any]] = []
-    for item in items:
-        savings = float(item.get("savings", 0.0))
-        if savings < min_discount:
-            continue
-        sale_price = float(item.get("salePrice", 0.0))
-        normal_price = float(item.get("normalPrice", 0.0))
-        resale_est = round(normal_price * 0.45, 2)
-        profit_est = round(resale_est - sale_price, 2)
-        deals.append(
+    if not isinstance(items, list):
+        return []
+
+    opportunities: list[dict[str, Any]] = []
+    for item in items[:limit]:
+        worth = str(item.get("worth", "N/A"))
+        opportunities.append(
             {
-                "id": f"cs-{item.get('dealID', '')}",
-                "source": "CheapShark/PC-Keys",
-                "title": item.get("title", "Unknown"),
-                "buy_price": sale_price,
-                "normal_price": normal_price,
-                "discount_pct": round(savings, 1),
-                "resale_est": resale_est,
-                "profit_est": profit_est,
-                "url": f"https://www.cheapshark.com/redirect?dealID={item.get('dealID', '')}",
+                "id": f"gp-{item.get('id', '')}",
+                "source": "FreeGiveaway",
+                "title": item.get("title", "Free Giveaway"),
+                "cost": "0 RUB / $0",
+                "value_est": worth,
+                "platform": item.get("platforms", "PC"),
+                "url": item.get("open_giveaway_url") or item.get("gamerpower_url", ""),
             }
         )
-    return deals
+    return opportunities
 
 
-def evaluate_deal_opportunity(deal: dict[str, Any], min_profit: float = 1.0) -> bool:
-    """Return True if the deal has positive estimated resale profit above threshold."""
-    return float(deal.get("profit_est", 0.0)) >= min_profit
+def parse_rss_or_atom(xml_text: str, source_name: str, keywords: list[str]) -> list[dict[str, Any]]:
+    """Parse RSS/Atom feed and filter entries matching bounty/testnet/freebie keywords."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+
+    lowered_kw = [k.lower() for k in keywords if k.strip()]
+    entries: list[dict[str, Any]] = []
+
+    # Support both RSS <item> and Atom <entry>
+    items = root.findall(".//item") or root.findall(".//{http://www.w3.org/2005/Atom}entry")
+    for item in items:
+        title_el = item.find("title")
+        if title_el is None:
+            title_el = item.find("{http://www.w3.org/2005/Atom}title")
+        link_el = item.find("link")
+        if link_el is None:
+            link_el = item.find("{http://www.w3.org/2005/Atom}link")
+
+        title = (title_el.text or "").strip() if title_el is not None else ""
+        link = ""
+        if link_el is not None:
+            link = (link_el.text or "").strip() or link_el.attrib.get("href", "")
+
+        if not title or not link:
+            continue
+        if lowered_kw and not any(kw in title.lower() for kw in lowered_kw):
+            continue
+
+        entries.append(
+            {
+                "id": f"rss-{abs(hash(link))}",
+                "source": source_name,
+                "title": title,
+                "cost": "0 RUB / $0",
+                "value_est": "Bounty / Testnet",
+                "platform": "Web3 / Promo",
+                "url": link,
+            }
+        )
+    return entries
+
+
+def fetch_rss_opportunities(feeds: list[dict[str, str]], keywords: list[str]) -> list[dict[str, Any]]:
+    """Fetch and filter opportunities from configured public RSS/Atom feeds."""
+    results: list[dict[str, Any]] = []
+    for feed in feeds:
+        url = feed.get("url", "").strip()
+        name = feed.get("name", "RSSFeed")
+        if not url:
+            continue
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                xml_text = resp.read().decode("utf-8", errors="ignore")
+            results.extend(parse_rss_or_atom(xml_text, name, keywords))
+        except (urllib.error.URLError, TimeoutError):
+            continue
+    return results
 
 
 def send_ntfy_push(topic: str, title: str, body: str, server: str = "https://ntfy.sh") -> bool:
@@ -75,7 +127,7 @@ def send_ntfy_push(topic: str, title: str, body: str, server: str = "https://ntf
         url,
         data=body.encode("utf-8"),
         headers={
-            "Title": title.encode("ascii", "ignore").decode("ascii") or "Arbitrage Alert",
+            "Title": title.encode("ascii", "ignore").decode("ascii") or "Zero-Cost Alert",
             "Priority": "high",
         },
         method="POST",
@@ -88,17 +140,8 @@ def send_ntfy_push(topic: str, title: str, body: str, server: str = "https://ntf
 
 
 def export_deals_csv(deals: list[dict[str, Any]], csv_path: Path) -> None:
-    """Export found arbitrage deals to UTF-8 BOM CSV."""
-    fieldnames = [
-        "source",
-        "title",
-        "buy_price",
-        "normal_price",
-        "discount_pct",
-        "resale_est",
-        "profit_est",
-        "url",
-    ]
+    """Export found zero-investment opportunities to UTF-8 BOM CSV."""
+    fieldnames = ["source", "title", "cost", "value_est", "platform", "url"]
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=";")
@@ -108,7 +151,7 @@ def export_deals_csv(deals: list[dict[str, Any]], csv_path: Path) -> None:
 
 
 def export_deals_html(deals: list[dict[str, Any]], html_path: Path) -> None:
-    """Export standalone HTML report of arbitrage opportunities."""
+    """Export standalone HTML report of zero-investment opportunities."""
     html_path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for d in deals:
@@ -116,62 +159,69 @@ def export_deals_html(deals: list[dict[str, Any]], html_path: Path) -> None:
             f"<tr>"
             f"<td>{html.escape(str(d.get('source', '')))}</td>"
             f"<td><a href='{html.escape(str(d.get('url', '#')))}' target='_blank'>{html.escape(str(d.get('title', '')))}</a></td>"
-            f"<td>${d.get('buy_price', 0):.2f}</td>"
-            f"<td>${d.get('normal_price', 0):.2f}</td>"
-            f"<td>-{d.get('discount_pct', 0):.0f}%</td>"
-            f"<td style='color:#16a34a;font-weight:700'>+${d.get('profit_est', 0):.2f}</td>"
+            f"<td style='color:#16a34a;font-weight:700'>{html.escape(str(d.get('cost', '0')))}</td>"
+            f"<td>{html.escape(str(d.get('value_est', '')))}</td>"
+            f"<td>{html.escape(str(d.get('platform', '')))}</td>"
             f"</tr>"
         )
     doc = f"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><title>Арбитраж-монитор 24/7</title>
+<html lang="ru"><head><meta charset="utf-8"><title>Монитор без вложений (0 ₽) 24/7</title>
 <style>
   body {{ font-family: system-ui, sans-serif; margin: 24px; background: #f8fafc; color: #0f172a; }}
   table {{ width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; }}
   th, td {{ padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 14px; }}
   th {{ background: #f1f5f9; }}
 </style></head><body>
-  <h1>Найденные арбитражные лоты (обновлено {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')})</h1>
+  <h1>Раздачи, баунти и тестнеты без вложений (обновлено {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')})</h1>
   <table>
-    <thead><tr><th>Источник</th><th>Лот</th><th>Цена</th><th>Обычная</th><th>Скидка</th><th>Оценка профита</th></tr></thead>
-    <tbody>{''.join(rows) if rows else '<tr><td colspan="6">Пока нет новых выгодных лотов.</td></tr>'}</tbody>
+    <thead><tr><th>Источник</th><th>Акция / Раздача</th><th>Вложения</th><th>Ценность</th><th>Платформа</th></tr></thead>
+    <tbody>{''.join(rows) if rows else '<tr><td colspan="5">Пока нет новых акций.</td></tr>'}</tbody>
   </table>
 </body></html>"""
     html_path.write_text(doc, encoding="utf-8")
 
 
 def run_arbitrage(config_path: Path, state_path: Path, out_dir: Path, demo: bool = False) -> dict[str, Any]:
-    """Run arbitrage scan, deduplicate against state, and push new deals to ntfy.sh."""
+    """Run zero-investment scan, deduplicate against state, and push new items to ntfy.sh."""
     config = json.loads(config_path.read_text(encoding="utf-8"))
     seen_ids: set[str] = set()
     if state_path.exists():
         seen_ids = set(json.loads(state_path.read_text(encoding="utf-8")).get("seen_ids", []))
 
-    min_discount = float(config.get("min_discount_pct", 80.0))
-    max_price = float(config.get("max_buy_price_usd", 10.0))
-    min_profit = float(config.get("min_profit_usd", 1.5))
     ntfy_topic = os.getenv("NTFY_TOPIC") or config.get("ntfy_topic", "")
+    keywords = config.get("keywords", ["airdrop", "testnet", "bounty", "free", "giveaway", "referral"])
+    rss_feeds = config.get("rss_feeds", [])
 
     if demo:
-        raw_deals = [
+        opportunities = [
             {
-                "id": "demo-lot-1",
-                "source": "DemoFeed",
-                "title": "Cyber Bundle Pro Key (Demo)",
-                "buy_price": 2.49,
-                "normal_price": 29.99,
-                "discount_pct": 91.7,
-                "resale_est": 13.50,
-                "profit_est": 11.01,
-                "url": "https://example.com/deal/1",
-            }
+                "id": "demo-free-1",
+                "source": "FreeGiveaway",
+                "title": "Steam Key Giveaway 100% Free (Demo)",
+                "cost": "0 RUB / $0",
+                "value_est": "$19.99",
+                "platform": "Steam / PC",
+                "url": "https://example.com/free/1",
+            },
+            {
+                "id": "demo-bounty-1",
+                "source": "Web3Bounty",
+                "title": "New L2 Testnet Points & Bounty Campaign (Demo)",
+                "cost": "0 RUB / $0",
+                "value_est": "Bounty / Testnet",
+                "platform": "Web3 / Promo",
+                "url": "https://example.com/testnet/1",
+            },
         ]
     else:
-        raw_deals = fetch_cheapshark_deals(min_discount=min_discount, max_price=max_price)
+        opportunities = []
+        if config.get("enable_free_giveaways", True):
+            opportunities.extend(fetch_free_giveaways(limit=int(config.get("giveaways_limit", 20))))
+        if rss_feeds:
+            opportunities.extend(fetch_rss_opportunities(rss_feeds, keywords))
 
-    profitable = [d for d in raw_deals if evaluate_deal_opportunity(d, min_profit=min_profit)]
-    new_deals = [d for d in profitable if d["id"] not in seen_ids]
-
-    for d in new_deals:
+    new_items = [d for d in opportunities if d["id"] not in seen_ids]
+    for d in new_items:
         seen_ids.add(d["id"])
 
     state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,29 +232,28 @@ def run_arbitrage(config_path: Path, state_path: Path, out_dir: Path, demo: bool
 
     csv_path = out_dir / "arbitrage_deals.csv"
     html_path = out_dir / "arbitrage_deals.html"
-    export_deals_csv(profitable, csv_path)
-    export_deals_html(profitable, html_path)
+    export_deals_csv(opportunities, csv_path)
+    export_deals_html(opportunities, html_path)
 
-    if new_deals and ntfy_topic and not demo:
-        top = new_deals[:3]
+    if new_items and ntfy_topic and not demo:
+        top = new_items[:3]
         lines = [
-            f"{d['title']}: buy ${d['buy_price']:.2f} (-{d['discount_pct']:.0f}%), est +${d['profit_est']:.2f} | {d['url']}"
+            f"[{d['source']}] {d['title']} (Cost: {d['cost']}, Value: {d['value_est']}) | {d['url']}"
             for d in top
         ]
-        send_ntfy_push(ntfy_topic, f"New Arbitrage Deals ({len(new_deals)})", "\n".join(lines))
+        send_ntfy_push(ntfy_topic, f"Free Deals & Bounties ({len(new_items)})", "\n".join(lines))
 
     return {
-        "total_scanned": len(raw_deals),
-        "profitable_count": len(profitable),
-        "new_alerts_count": len(new_deals),
+        "total_scanned": len(opportunities),
+        "new_alerts_count": len(new_items),
         "csv_path": str(csv_path),
         "html_path": str(html_path),
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="24/7 Cloud Arbitrage Monitor")
-    parser.add_argument("--config", default="config.arbitrage.json", help="Path to arbitrage config")
+    parser = argparse.ArgumentParser(description="24/7 Cloud Zero-Investment Monitor")
+    parser.add_argument("--config", default="config.arbitrage.json", help="Path to config JSON")
     parser.add_argument("--state", default="output/state.json", help="Path to state JSON")
     parser.add_argument("--out", default="output", help="Output directory")
     parser.add_argument("--demo", action="store_true", help="Run in offline demo mode")

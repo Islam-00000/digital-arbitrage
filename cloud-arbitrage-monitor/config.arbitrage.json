@@ -1,6 +1,21 @@
 {
   "ntfy_topic": "",
-  "min_discount_pct": 80,
-  "max_buy_price_usd": 10,
-  "min_profit_usd": 1.5
+  "enable_free_giveaways": true,
+  "giveaways_limit": 20,
+  "keywords": [
+    "airdrop",
+    "testnet",
+    "bounty",
+    "free",
+    "giveaway",
+    "referral",
+    "раздача",
+    "тестнет"
+  ],
+  "rss_feeds": [
+    {
+      "name": "AirdropAlert",
+      "url": "https://airdropalert.com/feed/"
+    }
+  ]
 }

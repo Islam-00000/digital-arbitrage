@@ -1,2 +1,3 @@
-﻿source;title;buy_price;normal_price;discount_pct;resale_est;profit_est;url
-DemoFeed;Cyber Bundle Pro Key (Demo);2.49;29.99;91.7;13.5;11.01;https://example.com/deal/1
+﻿source;title;cost;value_est;platform;url
+FreeGiveaway;Steam Key Giveaway 100% Free (Demo);0 RUB / $0;$19.99;Steam / PC;https://example.com/free/1
+Web3Bounty;New L2 Testnet Points & Bounty Campaign (Demo);0 RUB / $0;Bounty / Testnet;Web3 / Promo;https://example.com/testnet/1
